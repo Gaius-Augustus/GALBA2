@@ -29,6 +29,14 @@ rule optimize_augustus:
     are in AUGUSTUS_CONFIG_PATH. NEED 20 GB; with less free it works in
     output/<sample>/ as before and removes bucket_* and tmp_opt_* there.
 
+    Retries: optimize_augustus.pl and the final etraining change the species
+    parameter files in place, so a retry of a killed attempt would start from
+    whatever that attempt left behind (GitHub issue #6). The rule therefore
+    first restores the species directory from
+    augustus_config/species/<species>.pre_optimize/, the snapshot that
+    train_augustus writes when it finishes (scripts/species_snapshot.sh).
+    This also covers a forced rerun of a finished run.
+
     Resources:
     - Can use full node CPUs (optimize_augustus.pl parallelizes well)
     - Each fold should have >= 200 genes for robust optimization
@@ -90,6 +98,22 @@ rule optimize_augustus:
         echo "[INFO] Training set: {input.gb_train}" | tee -a {output.optimize_log}
         echo "[INFO] Test set: {input.gb_test}" | tee -a {output.optimize_log}
         echo "[INFO] Use /dev/shm: {params.use_dev_shm}" | tee -a {output.optimize_log}
+
+        # Start every attempt from the species directory as train_augustus
+        # left it (GitHub #6): a killed attempt leaves optimize_augustus.pl's
+        # test values and temporary files in it.  train_augustus writes the
+        # snapshot; a run trained with an older GALBA2 has none, then this
+        # first attempt takes it.
+        source {script_dir}/species_snapshot.sh
+        SPECIES_DIR=$AUGUSTUS_CONFIG_PATH/species/{params.species_name}
+        SNAPSHOT=$SPECIES_DIR.pre_optimize
+        if [ -d "$SNAPSHOT" ]; then
+            species_restore "$SNAPSHOT" "$SPECIES_DIR"
+            echo "[INFO] Restored the species directory from $SNAPSHOT" | tee -a {output.optimize_log}
+        else
+            species_snapshot "$SPECIES_DIR" "$SNAPSHOT"
+            echo "[WARNING] No snapshot from train_augustus; took $SNAPSHOT from the current species directory" | tee -a {output.optimize_log}
+        fi
 
         # Temporary storage for optimize_augustus buckets: node-local scratch
         # (/dev/shm with use_dev_shm), removed on exit; output/<sample> when

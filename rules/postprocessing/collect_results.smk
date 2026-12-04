@@ -17,8 +17,7 @@ def _get_collect_inputs(wildcards):
         "aa": f"output/{sample}/galba.aa",
         "codingseq": f"output/{sample}/galba.codingseq",
         "gff3": f"output/{sample}/galba.gff3",
-        # gene_support requires intervaltree which is not in the GALBA container
-        # "gene_support": f"output/{sample}/gene_support.tsv",
+        "gene_support": f"output/{sample}/gene_support.tsv",
         "headers_fixed": f"output/{sample}/preprocessing/.headers_fixed"
     }
 

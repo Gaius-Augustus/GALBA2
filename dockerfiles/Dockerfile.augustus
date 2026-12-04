@@ -1,0 +1,70 @@
+# GALBA2 AUGUSTUS container
+# Contains: AUGUSTUS 3.6.0 (augustus, etraining and the Perl scripts, config
+# with all species), DIAMOND 2.1.13, cdbfasta/cdbyank, python3 with
+# Biopython and intervaltree.
+#
+# Used for every rule with AUGUSTUS_CONTAINER (AUGUSTUS training, prediction,
+# postprocessing, DIAMOND filter, gene_support_summary). Replaces
+# quay.io/biocontainers/augustus:3.5.0--pl5321h9716f88_9, because bioconda has
+# no AUGUSTUS 3.6.0 build. BRAKER4 runs AUGUSTUS 3.6.0 from
+# teambraker/braker3:v3.1.5.
+#
+# AUGUSTUS is built without comparative gene prediction (COMPGENEPRED=false,
+# no MySQL/SQLite): GALBA2 does not use CGP, and the image then needs only
+# boost_iostreams and zlib at runtime.
+#
+# Build, check and push (tag 3.6.0):
+#   sudo bash dockerfiles/build_push_augustus.sh
+#
+# By hand:
+#   docker build -f dockerfiles/Dockerfile.augustus -t gaiusaugustus/galba2-augustus:3.6.0 dockerfiles
+
+# ---------- build stage ----------
+FROM ubuntu:22.04 AS builder
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential git ca-certificates wget \
+        libboost-iostreams-dev zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# AUGUSTUS v3.6.0 (tag commit ed9e443)
+ARG AUGUSTUS_TAG=v3.6.0
+ARG AUGUSTUS_COMMIT=ed9e443d3de87d17715a2edad19de4a39ad4e097
+RUN git clone --depth 1 --branch "$AUGUSTUS_TAG" https://github.com/Gaius-Augustus/Augustus.git /opt/Augustus \
+    && cd /opt/Augustus \
+    && [ "$(git rev-parse HEAD)" = "$AUGUSTUS_COMMIT" ] \
+    && make augustus COMPGENEPRED=false MYSQL=false SQLITE=false -j"$(nproc)" \
+    && ./bin/augustus --version 2>&1 | grep -q "3.6.0" \
+    && rm -rf .git src/*.o src/parser/*.o src/scanner/*.o \
+              docs examples tests auxprogs pgo-profile \
+    && chmod a+x scripts/*.pl scripts/*.py
+
+# DIAMOND, same version as the biocontainer it replaces
+ARG DIAMOND_VERSION=2.1.13
+RUN wget -q "https://github.com/bbuchfink/diamond/releases/download/v${DIAMOND_VERSION}/diamond-linux64.tar.gz" \
+        -O /tmp/diamond.tar.gz \
+    && tar xzf /tmp/diamond.tar.gz -C /usr/local/bin diamond \
+    && rm /tmp/diamond.tar.gz
+
+# ---------- runtime stage ----------
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libboost-iostreams1.74.0 zlib1g libstdc++6 \
+        perl libfile-which-perl libparallel-forkmanager-perl \
+        python3 python3-pip cdbfasta \
+        ca-certificates procps \
+    && pip3 install --no-cache-dir biopython==1.85 intervaltree==3.1.0 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /opt/Augustus /opt/Augustus
+COPY --from=builder /usr/local/bin/diamond /usr/local/bin/diamond
+
+# The rules copy the config from /opt/Augustus/config (copy_augustus_config)
+# and set AUGUSTUS_CONFIG_PATH to that copy themselves.
+ENV AUGUSTUS_CONFIG_PATH=/opt/Augustus/config \
+    AUGUSTUS_BIN_PATH=/opt/Augustus/bin \
+    AUGUSTUS_SCRIPTS_PATH=/opt/Augustus/scripts \
+    PATH=/opt/Augustus/bin:/opt/Augustus/scripts:${PATH}

@@ -16,10 +16,8 @@ Input is galba_with_ncRNA.gff3 when run_ncrna = 1, else galba.gff3.
 scripts/gff3_to_ena.py keeps only INSDC qualifiers, adds locus_tag,
 product, transl_table and inference, marks partial models from start/stop
 codons in the genome, and leaves out what ENA rejects (see the report),
-among them all complete CDS below 25 aa. BRAKER4 keeps those that have hint
-support in gene_support.tsv (--gene-support); GALBA2 does not pass it,
-because rule gene_support_summary needs intervaltree, which neither the
-AUGUSTUS nor the galba2-tools image has, so gene_support.tsv is not built.
+among them complete CDS below 25 aa whose transcript has no hint support in
+gene_support.tsv.
 
 Runs on the host Python (standard library only), no container.
 Ported from BRAKER4 (b461c9e; ena_assembly_report, locus tag numbering
@@ -37,6 +35,7 @@ def _ena_inputs(wildcards):
     inputs = {
         "gff3": _ena_gff3_input(wildcards),
         "genome": get_genome(wildcards.sample),
+        "gene_support": f"output/{wildcards.sample}/gene_support.tsv",
     }
     seqid_map = get_ena_settings(wildcards.sample)["seqid_map"]
     if seqid_map:
@@ -85,6 +84,7 @@ rule export_ena_gff3:
             --locus-tag-prefix {params.prefix} {params.tag_numbers} \
             {params.taxid} {params.seqid_map} {params.assembly_report} \
             --translation-table {params.table} \
+            --gene-support {input.gene_support} \
             --software-versions {params.versions} \
             -o {output.gff3} \
             --id-map {output.ids} \

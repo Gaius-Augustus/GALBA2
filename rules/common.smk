@@ -209,11 +209,12 @@ def get_species_name(wildcards):
 
 # Main containers:
 # - GALBA_TOOLS: miniprot, boundary_scorer, miniprothint, compleasm (small, ~50 MB)
-# - AUGUSTUS_CONTAINER: augustus, etraining, diamond, all Perl/Python scripts (249 MB)
+# - AUGUSTUS_CONTAINER: AUGUSTUS 3.6.0, etraining, DIAMOND, cdbfasta, all Perl/Python scripts,
+#   Biopython, intervaltree (own image, dockerfiles/Dockerfile.augustus)
 # The fallbacks below only apply if the Snakefile did not set the key; keep
 # them identical to _container_defaults in the Snakefile.
 GALBA_TOOLS_CONTAINER = config.get("galba_tools_image", "docker://katharinahoff/galba2-tools:v0.5.0")
-AUGUSTUS_CONTAINER = config.get("augustus_image", "docker://quay.io/biocontainers/augustus:3.5.0--pl5321h9716f88_9")
+AUGUSTUS_CONTAINER = config.get("augustus_image", "docker://gaiusaugustus/galba2-augustus:3.6.0")
 # Alias for rules that haven't been migrated yet
 GALBA_CONTAINER = config.get("galba_image", GALBA_TOOLS_CONTAINER)
 GFFCOMPARE_CONTAINER = config.get("gffcompare_image", "docker://quay.io/biocontainers/gffcompare:0.12.10--h9948957_0")

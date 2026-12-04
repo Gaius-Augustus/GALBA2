@@ -6,10 +6,12 @@ are supported by hints from the hintsfile, split by evidence source
 (RNA-Seq vs protein).
 
 Output: TSV with per-transcript support statistics.
-Container: teambraker/braker3:latest (contains python3 + intervaltree)
+Container: AUGUSTUS_CONTAINER (gaiusaugustus/galba2-augustus, has intervaltree;
+the biocontainers AUGUSTUS image used up to 0.7.0-beta did not, so the rule
+was not requested then).
 
-Note: Requires --singularity-args '--env PREPEND_PATH=/opt/conda/bin' to ensure
-the container's conda python is used (host /opt/conda may shadow it).
+Note: the image has no /opt/conda; python3 is the system python with
+intervaltree. The PATH=/opt/conda/bin:$PATH line in the shell is harmless.
 """
 
 

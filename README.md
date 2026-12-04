@@ -239,7 +239,7 @@ GALBA2 will automatically pull the container image and convert it to a Singulari
 | Container | Image | Size | Used for |
 | --- | --- | --- | --- |
 | GALBA2 tools | `katharinahoff/galba2-tools:latest` | 112 MB | miniprot, miniprot_boundary_scorer, miniprothint, compleasm, matplotlib, BioPython — protein alignment, hint generation, completeness assessment, report plots |
-| AUGUSTUS | `quay.io/biocontainers/augustus:3.5.0--pl5321h9716f88_9` | 249 MB | AUGUSTUS, etraining, DIAMOND, all Perl training/prediction scripts — training, prediction, postprocessing |
+| AUGUSTUS | `gaiusaugustus/galba2-augustus:3.6.0` | 160 MB (compressed) | AUGUSTUS 3.6.0, etraining, DIAMOND 2.1.13, cdbfasta, all Perl training/prediction scripts, Biopython, intervaltree — training, prediction, postprocessing, gene support summary. Built from `dockerfiles/Dockerfile.augustus` (bioconda has no AUGUSTUS 3.6.0) |
 | AGAT | `quay.io/biocontainers/agat:1.4.1--pl5321hdfd78af_0` | 370 MB | GTF-to-GFF3 conversion |
 | TE Tools | `dfam/tetools:latest` | 727 MB | RepeatModeler2 + RepeatMasker (only when `masking_tool = repeatmasker`) |
 | Red | `quay.io/biocontainers/red:2018.09.10` | 13 MB | Fast repeat detection (only when `masking_tool = red`) |
@@ -352,7 +352,7 @@ augustus_config_path = augustus_config
 
 [containers]
 galba_tools_image = docker://katharinahoff/galba2-tools:v0.5.0    # miniprot, miniprothint, compleasm
-augustus_image = docker://quay.io/biocontainers/augustus:3.5.0--pl5321h9716f88_9  # AUGUSTUS, DIAMOND
+augustus_image = docker://gaiusaugustus/galba2-augustus:3.6.0  # AUGUSTUS 3.6.0, DIAMOND
 
 [PARAMS]
 skip_optimize_augustus = 0          # set to 1 to skip AUGUSTUS optimization (saves time)
@@ -601,6 +601,7 @@ GALBA2 collects all important output files in `output/{sample}/results/`:
 | `galba_with_ncRNA.gff3.gz` | Gene predictions + ncRNA annotations (only when `run_ncrna = 1`) |
 | `galba.go.gff3.gz` | GO-term decorated GFF3 (only when `run_fantasia = 1`) |
 | `hintsfile.gff.gz` | Protein-derived hints used for prediction |
+| `gene_support.tsv` | Per transcript: introns and exons supported by protein hints (miniprothint, compleasm); RNA-Seq columns are NA, as GALBA2 has no RNA-Seq hints |
 | `galba_report.html` | Pipeline report with statistics |
 | `galba_citations.bib` | BibTeX citations for tools used |
 | `software_versions.tsv` | Versions of all tools used |
@@ -614,7 +615,7 @@ If `ena_locus_tag_prefix` is set for a sample in `samples.csv`, the `export_ena_
 The export:
 
 -   keeps only INSDC qualifiers (`locus_tag`, `product`, `transl_table`, `inference`, `codon_start`, `partial`, `pseudo`, `note`, `Dbxref`); every protein has the product `hypothetical protein` and an `inference` of `ab initio prediction:AUGUSTUS:<version>`;
--   leaves out complete CDS shorter than 25 amino acids (ENA accepts them only with evidence such as `/experiment`); they are listed in `galba.ena.report.txt`. Partial CDS are not affected. BRAKER4 keeps those with hint support from `gene_support.tsv`; GALBA2 does not build that file in its containers, so it leaves all of them out;
+-   leaves out complete CDS shorter than 25 amino acids unless their transcript has hint support in `gene_support.tsv` (at least one intron or exon supported). ENA accepts such short CDS only with evidence; the ones kept carry the `inference` above. The others are listed in `galba.ena.report.txt`. Partial CDS are not affected;
 -   assigns locus tags `PREFIX_000010`, `PREFIX_000020`, ... in genome order, on each gene and all its parts (numbering set by `ena_locus_tag_start`, `ena_locus_tag_step` and `ena_locus_tag_digits`, see above);
 -   drops `start_codon`, `stop_codon` and `intron` rows, and includes the stop codon in the CDS;
 -   marks models without a start or stop codon in the genome as `partial`, in biological orientation as the ENA GFF3 page specifies (`start` is the 5' end, on the minus strand the higher coordinate). ENA's validator gff3tools reads it this way from version 6.0.0 on; gff3tools 5.5.1, bundled with Webin-CLI 11.0.0, accepts the file but adds partial markers of its own on minus-strand partial CDS;

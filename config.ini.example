@@ -94,6 +94,13 @@ use_minisplice = 0
 ; minisplice_model = /path/to/minisplice.model
 ; Set to 1 to keep all intermediate files (useful for debugging, uses extra disk).
 no_cleanup = 0
+; Add-on run on finished samples: set to 1 to add ncRNA annotation
+; (run_ncrna), FANTASIA-Lite ([fantasia] enable), the GFF3 export for ENA
+; (ena_locus_tag_prefix in samples.csv), gene_support.tsv and a new report
+; to the gene set in output/<sample>/results/. No other step runs in this
+; mode: the rules of repeat masking, miniprot, AUGUSTUS and QC are not
+; loaded. See "Add-on mode for finished runs" in the README.
+addon = 0
 ; Set to 1 to use /dev/shm for temp files (faster I/O on nodes with large RAM).
 use_dev_shm = 0
 

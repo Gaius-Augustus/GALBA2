@@ -249,7 +249,7 @@ GALBA2 will automatically pull the container image and convert it to a Singulari
 | Infernal | `quay.io/biocontainers/infernal:1.1.5--pl5321h031d066_2` | 28 MB | Rfam scan for snoRNA/snRNA/miRNA (only when `run_ncrna = 1`) |
 | OMArk | `quay.io/biocontainers/omark:0.4.1--pyh7e72e81_0` | 455 MB | OMArk proteome quality assessment (optional, only when `run_omark = 1`) |
 | gffcompare | `quay.io/biocontainers/gffcompare:0.12.10--h9948957_0` | 11 MB | Evaluation against a reference annotation (optional) |
-| FANTASIA-Lite | `katharinahoff/fantasia_for_brain:lite.v1.0.0` | ~6 GB | Functional GO annotation via ProtT5 embeddings (optional; GPU, or CPU with `device = cpu`) |
+| FANTASIA-Lite | `oras://ghcr.io/cbbio/fantasia-lite:sha-a36aed33328658c50a037e947c0c6bcb377996c8` | 6.5 GB | Functional GO annotation via ProtT5 embeddings (optional; GPU, or CPU with `device = cpu`). The Apptainer SIF published by [FANTASIA-Lite](https://github.com/CBBIO/FANTASIA-Lite) (1.2.0 plus the FAISS lookup backend, commit a36aed3); pulled once by hand, not by Snakemake (see [FANTASIA-Lite setup](#fantasia-lite-setup)) |
 
 A standard GALBA2 run (no masking, no BUSCO) pulls only the GALBA2 tools + AUGUSTUS + AGAT containers: **~730 MB** total.
 
@@ -319,8 +319,9 @@ sample_name,genome,genome_masked,protein_fasta,busco_lineage,reference_gtf
 | `ena_locus_tag_prefix` | no | Turns on the ENA GFF3 export (see [ENA GFF3 export](#ena-gff3-export-for-decoupled-annotation-submission)). The locus_tag prefix registered with ENA: 3-12 upper-case letters or digits, starting with a letter. |
 | `ena_taxid` | no | NCBI taxonomy ID of the species, written as `##species` in the ENA GFF3. |
 | `ena_seqid_map` | no | Tab-separated file without header: GALBA2 sequence name, tab, ENA sequence name or accession. Needed when the assembly was submitted to ENA under other names, or when a sequence name contains a `.` that is not a version suffix. GALBA2 sequence names are the first word of the FASTA headers. |
+| `ena_assembly_report` | no | NCBI assembly report of the assembly submitted to ENA (`GCA_*_assembly_report.txt`, from the NCBI Assembly FTP directory). Sequences are written under their GenBank accessions (unless `ena_seqid_map` names them), every annotated sequence must be in the assembly under one of its names, and its length must equal the registered length. The GCA accession goes into `galba.ena.report.txt`. |
 
-The three `ena_*` columns are optional and can be appended after `reference_gtf` in the header.
+The four `ena_*` columns are optional and can be appended after `reference_gtf` in the header.
 
 **Example: annotating two genomes in one run**
 
@@ -360,6 +361,9 @@ skip_busco = 0                     # set to 1 to skip the BUSCO pipeline
 run_omark = 0                      # set to 1 to run OMArk (requires LUCA.h5 database)
 run_ncrna = 0                      # set to 1 to annotate ncRNAs (rRNA, tRNA, snoRNA, miRNA)
 translation_table = 1              # only table 1 (standard code) is currently supported
+ena_locus_tag_start = 10           # ENA export: number of the first locus tag
+ena_locus_tag_step = 10            # ENA export: step between locus tag numbers
+ena_locus_tag_digits = 0           # ENA export: digits of the locus tag number (0 = as many as needed, at least 6)
 allow_hinted_splicesites = gcag,atac # non-canonical splice sites for AUGUSTUS
 augustus_chunksize = 3000000        # genome chunk size (bp) for parallel AUGUSTUS prediction
 augustus_overlap = 500000           # overlap (bp) between adjacent AUGUSTUS chunks
@@ -450,10 +454,57 @@ Description of selected configuration options
 | `masking_tool` | repeatmasker | Repeat masking tool: `repeatmasker` (RepeatModeler2 + RepeatMasker, thorough but slow) or `red` (Red repeat detector, much faster). Only used when `genome_masked` column is empty. |
 | `use_minisplice` | 0 | Use minisplice CNN splice site scores to improve miniprot alignment. Requires miniprot >= 0.14 and a pre-trained minisplice model (see [minisplice](https://github.com/lh3/minisplice)). Experimental. |
 | `run_ncrna` | 0 | Annotate non-coding RNAs: rRNA (pybarrnap), tRNA (tRNAscan-SE), snoRNA/snRNA/miRNA (Infernal + Rfam). Requires Rfam database (~315 MB, downloaded by `scripts/download_data.sh`). |
-| `run_fantasia` | 0 | Run FANTASIA-Lite functional GO annotation. Requires a pre-staged container, ProtT5 cache, and V1 lookup bundle, and by default an NVIDIA GPU (`device = gpu`, validated on an A100). Without a GPU, set `device = cpu` in `[fantasia]` (or `GALBA2_FANTASIA_DEVICE=cpu`): `fantasia_annotate` then runs `fantasia_pipeline.py --device cpu` without `--nv`, on the `[fantasia]` partition with `cpus_per_task` threads and no GPU request, and `fantasia_gpu_check` does not run; this is much slower, so point `partition` at a CPU partition and allow a longer `max_runtime`. Set `sif`, `hf_cache_dir`, and `lookup_dir` in the `[fantasia]` section of `config.ini`. Download the lookup bundle from [Zenodo record 17720428](https://zenodo.org/records/17720428). |
+| `run_fantasia` | 0 | Run FANTASIA-Lite functional GO annotation. Requires a pre-staged container, ProtT5 cache, and V1 lookup bundle, and by default an NVIDIA GPU (`device = gpu`, validated on an A100). Without a GPU, set `device = cpu` in `[fantasia]` (or `GALBA2_FANTASIA_DEVICE=cpu`): `fantasia_annotate` then runs `fantasia_pipeline.py --device cpu` without `--nv`, on the `[fantasia]` partition with `cpus_per_task` threads and no GPU request, and `fantasia_gpu_check` does not run; this is much slower, so point `partition` at a CPU partition and allow a longer `max_runtime`. Set `sif`, `hf_cache_dir`, and `lookup_dir` in the `[fantasia]` section of `config.ini`; see [FANTASIA-Lite setup](#fantasia-lite-setup). `run.log`, `run_metadata.yaml` and `model_provenance.yaml` of FANTASIA-Lite are written to `output/<sample>/fantasia/`; the two YAML files are also copied to `results/quality_control/fantasia/`. |
 | `translation_table` | 1 | NCBI genetic code table. **Currently only table 1 (standard code) is supported** because miniprot does not support alternative genetic codes. Support for additional tables is planned for a future release. |
+| `ena_locus_tag_start`, `ena_locus_tag_step`, `ena_locus_tag_digits` | 10, 10, 0 | Numbering of the locus tags in the ENA GFF3 export (samples with `ena_locus_tag_prefix`). Genes are numbered in genome order from `ena_locus_tag_start` in steps of `ena_locus_tag_step`, zero-padded to `ena_locus_tag_digits` digits (`0` = as many as needed, at least 6). The defaults give `PREFIX_000010`, `PREFIX_000020`, ...; a step of 10 leaves room for genes added later. `1`, `1`, `5` give `PREFIX_00001`, `PREFIX_00002`, ... The export stops if the numbers do not fit into the given digits. Environment variables `GALBA2_ENA_LOCUS_TAG_START`, `GALBA2_ENA_LOCUS_TAG_STEP`, `GALBA2_ENA_LOCUS_TAG_DIGITS`. |
 | `no_cleanup` | 0 | Keep all intermediate files. Useful for debugging. |
 | `use_dev_shm` | 0 | Use `/dev/shm` (shared memory) instead of the node-local disk as the scratch root of `run_masking`, `optimize_augustus` and `run_augustus_hints`. With `use_dev_shm = 0`, `run_masking` and `run_red_masking` work in `[paths] tmp_dir` when it is set and in `/tmp` otherwise; RepeatModeler2 can need tens of GB there for a large genome, and the free space is written to `logs/<sample>/masking/masking.log`. All other rules use `[paths] tmp_dir` (see "Node-local scratch" above). If `/dev/shm` has too little free space, `optimize_augustus` and `run_augustus_hints` work in `output/<sample>/` instead. |
+
+### FANTASIA-Lite setup
+
+Needed only with `[fantasia] enable = 1`. GALBA2 uses the same image and data as BRAKER4 (0.8.5-beta and later), so a copy staged for BRAKER4 can be reused.
+
+1.  **Pull the FANTASIA-Lite container** (6.5 GB, the Apptainer image that FANTASIA-Lite publishes on GHCR; Singularity >= 3.x and Apptainer pull `oras://` URIs). It is *not* downloaded by Snakemake:
+
+    ```bash
+    singularity pull fantasia_lite.sif \
+        oras://ghcr.io/cbbio/fantasia-lite:sha-a36aed33328658c50a037e947c0c6bcb377996c8
+    echo "4b92c9c3859d9407e862088f4f524669f772b5a3f6aabb38af4158e56f6b1545  fantasia_lite.sif" | sha256sum -c -
+    ```
+
+    Images older than FANTASIA-Lite 1.1 (code under `/opt/fantasia-lite/`, such as `katharinahoff/fantasia_for_brain:lite.v1.0.0`, which GALBA2 used up to 0.7.0-beta) are refused by `fantasia_annotate` with a message naming the image to pull.
+
+2.  **Pre-cache the ProtT5 weights** (~5 GB). FANTASIA-Lite runs offline (`HF_HUB_OFFLINE=1`) and loads the ProtT5 revision pinned in the image (`973be27c52ee6474de9c945952a8008aeb2a1a73` in commit a36aed3), so exactly that snapshot must be in the cache:
+
+    ```bash
+    HF=/path/to/huggingface_cache
+    singularity exec --cleanenv -B "$HF" fantasia_lite.sif \
+        env HF_HOME="$HF" /opt/fantasia/venv/bin/python -c \
+        "from transformers import T5Tokenizer, T5EncoderModel; \
+         r = '973be27c52ee6474de9c945952a8008aeb2a1a73'; \
+         T5Tokenizer.from_pretrained('Rostlab/prot_t5_xl_uniref50', revision=r); \
+         T5EncoderModel.from_pretrained('Rostlab/prot_t5_xl_uniref50', revision=r)"
+    ```
+
+    `hf_cache_dir` may be this `HF_HOME` directory (models under `hub/`) or the `hub/` directory itself. A cache staged for GALBA2 0.7.0-beta or earlier usually already holds this revision (it was `main` of the model repository); `fantasia_annotate` checks for `models--Rostlab--prot_t5_xl_uniref50/snapshots/<revision>/` before it starts.
+
+3.  **Download the lookup bundle** (~1.8 GB, FANTASIA-Lite V1 lookup bundle 1.0.1, Zenodo record 21485626, concept DOI [10.5281/zenodo.19742925](https://doi.org/10.5281/zenodo.19742925)). The container does not bundle the lookup data; it is bind-mounted read-only at runtime:
+
+    ```bash
+    mkdir -p /path/to/fantasia_v1_lookup && cd /path/to/fantasia_v1_lookup
+    for f in lookup_table.npz annotations.json accessions.json; do
+        wget "https://zenodo.org/records/21485626/files/$f"
+    done
+    md5sum -c - <<'MD5'
+    7ca1ec067808aecde036aa628eb34b5b  lookup_table.npz
+    63bf7f93b39f3041366048e17b33a3e7  annotations.json
+    f8e93af95f07f7a2c197eeaae82887cc  accessions.json
+    MD5
+    ```
+
+    A bundle extracted from Zenodo record 17720428 (GALBA2 0.7.0-beta and earlier) has the same three files; if the `md5sum -c` above passes in that directory, it needs no new download.
+
+GALBA2 checks at config-parse time that `sif`, `hf_cache_dir` and `lookup_dir` exist, and `fantasia_annotate` checks the image version and the ProtT5 snapshot before ProtT5 starts.
 
 ### Downloading shared databases
 
@@ -563,16 +614,29 @@ If `ena_locus_tag_prefix` is set for a sample in `samples.csv`, the `export_ena_
 The export:
 
 -   keeps only INSDC qualifiers (`locus_tag`, `product`, `transl_table`, `inference`, `codon_start`, `partial`, `pseudo`, `note`, `Dbxref`); every protein has the product `hypothetical protein` and an `inference` of `ab initio prediction:AUGUSTUS:<version>`;
--   assigns locus tags `PREFIX_000010`, `PREFIX_000020`, ... in genome order, on each gene and all its parts;
+-   leaves out complete CDS shorter than 25 amino acids (ENA accepts them only with evidence such as `/experiment`); they are listed in `galba.ena.report.txt`. Partial CDS are not affected. BRAKER4 keeps those with hint support from `gene_support.tsv`; GALBA2 does not build that file in its containers, so it leaves all of them out;
+-   assigns locus tags `PREFIX_000010`, `PREFIX_000020`, ... in genome order, on each gene and all its parts (numbering set by `ena_locus_tag_start`, `ena_locus_tag_step` and `ena_locus_tag_digits`, see above);
 -   drops `start_codon`, `stop_codon` and `intron` rows, and includes the stop codon in the CDS;
--   marks models without a start or stop codon in the genome as `partial`;
+-   marks models without a start or stop codon in the genome as `partial`, in biological orientation as the ENA GFF3 page specifies (`start` is the 5' end, on the minus strand the higher coordinate). ENA's validator gff3tools reads it this way from version 6.0.0 on; gff3tools 5.5.1, bundled with Webin-CLI 11.0.0, accepts the file but adds partial markers of its own on minus-strand partial CDS;
 -   names tRNAs `tRNA-Xxx` and leaves out features ENA rejects: tRNAs outside 50-150 bp, tRNAs inside a CDS, and rRNAs overlapping a CDS or another rRNA on the same strand. They are listed in `galba.ena.report.txt`.
+-   with `ena_assembly_report`, writes each sequence under its GenBank accession and stops if a sequence with features is missing from the assembly or differs in length from it (the annotation must be made on the submitted sequences);
+-   stops on coordinates below 1 and on features whose parent is on another sequence; turns round start > end and joins a value cut at an unencoded `;` back together, and counts both in the report;
+-   keeps `pseudo=true` from the input (and gene type `pseudogene`): such a CDS is written as `pseudo`, without `product` and `transl_table`.
+
+`scripts/gff3_to_ena.py` (shared with BRAKER4) also converts GFF3 files that GALBA2 did not write (standard library only, no GALBA2 installation needed). It needs the GFF3 and the genome FASTA; `--assembly-report` checks the sequences against the submitted assembly. For such files it keeps `product` and `note` of the input CDS (or `product` of the mRNA) and uses `hypothetical protein` only where there is none, keeps `inference` and `experiment` of the input CDS (they count as evidence for complete CDS below 25 amino acids), and takes the program for `inference` from `--inference-program PROGRAM[:VERSION]` when the source column is `.`:
+
+```bash
+python3 scripts/gff3_to_ena.py --gff3 annotation.gff3 --genome GCA_x_genomic.fna \
+    --locus-tag-prefix PREFIX --taxid 1234 --assembly-report GCA_x_assembly_report.txt \
+    --locus-tag-start 1 --locus-tag-step 1 --locus-tag-digits 5 \
+    --inference-program PROGRAM:VERSION -o annotation.ena.gff3 --report annotation.ena.report.txt
+```
 
 Submission is done by you:
 
 1. Register the locus_tag prefix with ENA.
 2. Submit the assembly first (Webin-CLI `-context genome`); the annotation refers to its sequences.
-3. Write a manifest with `ANALYSIS_TYPE DECOUPLED_ANNOTATION`, `PRIMARY_ID` set to the assembly's GCA accession, and `GFF3` set to `galba.ena.gff3`.
+3. Write a manifest with `ANALYSIS_TYPE DECOUPLED_ANNOTATION`, `PRIMARY_ID` set to the assembly's GCA accession (the `assembly_accession` line of `galba.ena.report.txt` when `ena_assembly_report` is set), and `GFF3` set to `galba.ena.gff3`.
 4. Run `webin-cli -context annotation` with `-validate` first, then with `-submit`.
 
 Format details: https://ena-docs.readthedocs.io/en/latest/submit/gff3.html

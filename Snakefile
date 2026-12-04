@@ -6,11 +6,11 @@ Protein-only gene prediction pipeline using:
 - AUGUSTUS for gene prediction with protein-derived hints
 
 Authors: Katharina J. Hoff
-Version: 0.7.0-beta
+Version: 0.8.0-beta
 """
 
 __author__ = "Katharina J. Hoff"
-__version__ = "0.7.0-beta"
+__version__ = "0.8.0-beta"
 
 import pandas as pd
 import configparser
@@ -114,7 +114,7 @@ _container_defaults = {
     'agat_image':        'docker://quay.io/biocontainers/agat:1.4.1--pl5321hdfd78af_0',
     'busco_image':       'docker://ezlabgva/busco:v6.1.0_cv2',
     'omark_image':       'docker://quay.io/biocontainers/omark:0.4.1--pyh7e72e81_0',
-    'tetools_image':     'docker://dfam/tetools:latest',
+    'tetools_image':     'docker://dfam/tetools:2.01',
     'trnascan_image':    'docker://quay.io/biocontainers/trnascan-se:2.0.12--pl5321h031d066_0',
     'infernal_image':    'docker://quay.io/biocontainers/infernal:1.1.5--pl5321h031d066_2',
 }

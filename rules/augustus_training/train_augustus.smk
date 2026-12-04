@@ -13,6 +13,13 @@ rule train_augustus:
     This ensures AUGUSTUS is properly trained with the correct stop codon
     handling and frequencies for the training data.
 
+    At the end the rule copies the species directory to
+    augustus_config/species/<species>.pre_optimize/ (scripts/species_snapshot.sh),
+    which optimize_augustus restores at the start of every attempt (GitHub
+    issue #6). If that snapshot exists when this rule starts (rerun of a
+    finished run), the rule first restores it, so training starts from the
+    un-optimized parameters again.
+
     Input:
         gb_train: Training set after train/test split (test set held out for accuracy)
         species_marker: Ensures AUGUSTUS species has been created
@@ -57,6 +64,24 @@ rule train_augustus:
         echo "[INFO] AUGUSTUS_CONFIG_PATH: $AUGUSTUS_CONFIG_PATH" | tee -a {output.training_log}
         echo "[INFO] Species: {params.species_name}" | tee -a {output.training_log}
         echo "[INFO] Parameters file: {params.species_params}" | tee -a {output.training_log}
+
+        # Species snapshot (GitHub #6): written at the end of this rule,
+        # restored by optimize_augustus at the start of every attempt.  A
+        # snapshot left by an earlier run holds the state before that run's
+        # optimization; restoring it makes a rerun of this rule train with the
+        # same meta parameters as the first run instead of the optimized ones.
+        # A snapshot older than .species_created belongs to a species
+        # directory that has since been re-created and is removed.
+        source {script_dir}/species_snapshot.sh
+        SPECIES_DIR=$AUGUSTUS_CONFIG_PATH/species/{params.species_name}
+        SNAPSHOT=$SPECIES_DIR.pre_optimize
+        if [ -d "$SNAPSHOT" ] && [ "$SPECIES_DIR/.species_created" -nt "$SNAPSHOT" ]; then
+            echo "[INFO] Removing $SNAPSHOT: older than the species directory" | tee -a {output.training_log}
+            rm -rf -- "$SNAPSHOT"
+        elif [ -d "$SNAPSHOT" ]; then
+            species_restore "$SNAPSHOT" "$SPECIES_DIR"
+            echo "[INFO] Restored the species directory from $SNAPSHOT (state before the earlier optimization)" | tee -a {output.training_log}
+        fi
 
         # Backup original parameters
         cp {params.species_params} {output.species_params_backup}
@@ -151,6 +176,10 @@ rule train_augustus:
         # Verify the changes
         echo "[INFO] Verifying parameter changes:" | tee -a {output.training_log}
         grep -E "^(stopCodonExcludedFromCDS|/Constant/.*prob|translation_table)" {params.species_params} | tee -a {output.training_log}
+
+        # Snapshot of the trained species for optimize_augustus (see above)
+        species_snapshot "$SPECIES_DIR" "$SNAPSHOT"
+        echo "[INFO] Species snapshot for optimize_augustus: $SNAPSHOT" | tee -a {output.training_log}
 
         echo "[INFO] =======================================" | tee -a {output.training_log}
         echo "[INFO] AUGUSTUS training completed successfully" | tee -a {output.training_log}

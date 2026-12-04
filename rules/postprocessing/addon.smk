@@ -231,6 +231,7 @@ rule addon_collect:
         resultsdir="output/{sample}/results",
         no_cleanup=config.get('no_cleanup', False),
         pipeline_version=config['pipeline_version'],
+        ncrna_rerun=bool(config.get('run_ncrna', False)),
         steps=lambda w: ", ".join(
             (["ncRNA annotation"] if config.get('run_ncrna', False) else [])
             + (["functional annotation with FANTASIA-Lite"] if config.get('run_fantasia', False) else [])
@@ -314,12 +315,14 @@ rule addon_collect:
         # --- Software versions ---
         # addon_restore_gene_set put the versions of the finished run first.
         # A program that ran again has its new version (last line counts);
+        # the barrnap line of an old run goes when pybarrnap made new rRNA genes;
         # GALBA2 pipeline and Snakemake stay those of the gene prediction,
         # and the version of this call is recorded as "GALBA2 add-on run".
         if [ -f "$OUTDIR/software_versions.tsv" ]; then
-            awk -F'\t' -v addon="{params.pipeline_version}" '
+            awk -F'\t' -v addon="{params.pipeline_version}" -v rerun="{params.ncrna_rerun}" '
                 NF < 2 {{ next }}
                 $1 == "GALBA2 add-on run" {{ next }}
+                rerun == "True" && $1 == "barrnap" {{ next }}
                 ($1 == "GALBA2 pipeline" || $1 == "Snakemake") && ($1 in v) {{ next }}
                 {{ name = $1; sub(/^[^\t]*\t/, ""); v[name] = $0 }}
                 END {{
@@ -341,7 +344,12 @@ rule addon_collect:
         source {script_dir}/report_citations.sh
         if [ -f "$RESULTS/galba_citations.bib" ]; then
             for key in $(sed -n 's/^@[A-Za-z]*{{\([^,]*\),.*/\1/p' "$RESULTS/galba_citations.bib"); do
-                cite "$key" "$OUTDIR" 2>/dev/null || true
+                # barrnap made the rRNA genes up to 0.6.0-beta; a new ncRNA
+                # annotation replaces them, and run_barrnap cites pybarrnap
+                if [ "$key" = "barrnap" ] && [ "{params.ncrna_rerun}" = "True" ]; then
+                    continue
+                fi
+                cite "$key" "$OUTDIR" || true
             done
         fi
 

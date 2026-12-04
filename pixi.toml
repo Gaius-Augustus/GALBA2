@@ -27,6 +27,7 @@ pandas = ">=2.2.3,<3"
 
 [feature.test.dependencies]
 pytest = "*"
+intervaltree = "*"
 biopython = "*"
 matplotlib-base = "*"
 

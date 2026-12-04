@@ -217,7 +217,7 @@ GALBA2 supports SLURM as its HPC executor. The Snakemake SLURM executor plugin (
 
 ### Unit tests
 
-The unit tests in `tests/` need pytest, biopython, and matplotlib on the host. The pixi `test` environment has them:
+The unit tests in `tests/` need pytest, intervaltree, biopython, and matplotlib on the host. The pixi `test` environment has them:
 
 ```
 pixi run test
@@ -368,6 +368,7 @@ allow_hinted_splicesites = gcag,atac # non-canonical splice sites for AUGUSTUS
 augustus_chunksize = 3000000        # genome chunk size (bp) for parallel AUGUSTUS prediction
 augustus_overlap = 500000           # overlap (bp) between adjacent AUGUSTUS chunks
 no_cleanup = 0                     # set to 1 to keep all intermediate files (debugging only)
+addon = 0                          # set to 1 to add ncRNA, FANTASIA, ENA export and report to finished runs; nothing else runs
 use_dev_shm = 0                    # set to 1 to use /dev/shm as scratch for masking and AUGUSTUS
 
 [OMARK]
@@ -458,7 +459,41 @@ Description of selected configuration options
 | `translation_table` | 1 | NCBI genetic code table. **Currently only table 1 (standard code) is supported** because miniprot does not support alternative genetic codes. Support for additional tables is planned for a future release. |
 | `ena_locus_tag_start`, `ena_locus_tag_step`, `ena_locus_tag_digits` | 10, 10, 0 | Numbering of the locus tags in the ENA GFF3 export (samples with `ena_locus_tag_prefix`). Genes are numbered in genome order from `ena_locus_tag_start` in steps of `ena_locus_tag_step`, zero-padded to `ena_locus_tag_digits` digits (`0` = as many as needed, at least 6). The defaults give `PREFIX_000010`, `PREFIX_000020`, ...; a step of 10 leaves room for genes added later. `1`, `1`, `5` give `PREFIX_00001`, `PREFIX_00002`, ... The export stops if the numbers do not fit into the given digits. Environment variables `GALBA2_ENA_LOCUS_TAG_START`, `GALBA2_ENA_LOCUS_TAG_STEP`, `GALBA2_ENA_LOCUS_TAG_DIGITS`. |
 | `no_cleanup` | 0 | Keep all intermediate files. Useful for debugging. |
+| `addon` | 0 | Add-on run on finished samples: adds ncRNA annotation, FANTASIA-Lite, the ENA export, `gene_support.tsv` and a new report to the gene set in `results/`. The rules of masking, miniprot, AUGUSTUS and QC are not loaded. See [Add-on mode for finished runs](#add-on-mode-for-finished-runs). |
 | `use_dev_shm` | 0 | Use `/dev/shm` (shared memory) instead of the node-local disk as the scratch root of `run_masking`, `optimize_augustus` and `run_augustus_hints`. With `use_dev_shm = 0`, `run_masking` and `run_red_masking` work in `[paths] tmp_dir` when it is set and in `/tmp` otherwise; RepeatModeler2 can need tens of GB there for a large genome, and the free space is written to `logs/<sample>/masking/masking.log`. All other rules use `[paths] tmp_dir` (see "Node-local scratch" above). If `/dev/shm` has too little free space, `optimize_augustus` and `run_augustus_hints` work in `output/<sample>/` instead. |
+
+### Add-on mode for finished runs
+
+With `addon = 1` (or `GALBA2_ADDON=1`) GALBA2 runs on samples that are already finished. The gene set in `output/{sample}/results/` stays as it is, and only these steps run:
+
+-   ncRNA annotation, with `run_ncrna = 1`
+-   FANTASIA-Lite, with `enable = 1` in `[fantasia]`
+-   the GFF3 export for ENA, for samples with `ena_locus_tag_prefix` in `samples.csv`
+-   `gene_support.tsv`, which runs made up to 0.7.0-beta do not have
+-   the report, with the plots in `results/quality_control/`
+
+Use it for runs that were made without these steps, or made before a fix in one of them. A plain Snakemake call in the directory of a finished run does not do this. The intermediate files are gone, so Snakemake either finds nothing to do or starts the sample again from the miniprot alignment, AUGUSTUS training and prediction included.
+
+In add-on mode the Snakefile does not load the rule files of repeat masking, miniprot, AUGUSTUS training and prediction, postprocessing and QC. These steps cannot start, whatever has changed since the run was made (rules, container images, parameters). If a file that an add-on step needs is missing, the run stops with an error.
+
+Call Snakemake in the directory of the finished run, with the `config.ini` and `samples.csv` of that run. Add the `ena_*` columns to `samples.csv` if you want the ENA export. All samples in `samples.csv` must be finished (`results/.done`); take the others out for this call.
+
+```
+GALBA2_ADDON=1 GALBA2_RUN_NCRNA=1 GALBA2_RUN_FANTASIA=1 \
+    snakemake --snakefile /path/to/GALBA2/Snakefile --cores 48 --use-singularity -n
+```
+
+Look at the job list of the dry run before the real call. It contains `addon_restore_gene_set`, `addon_collect`, `gene_support_summary`, the rules of the steps you switched on, and the rules that prepare the genome. `gene_support_summary` runs in the AUGUSTUS image because that image has the Python module it needs. It does not call AUGUSTUS.
+
+Taken from `results/` without change: `galba.gtf.gz`, `galba.gff3.gz`, `galba.aa.gz`, `galba.codingseq.gz`, `hintsfile.gff.gz`, the QC summaries, the training summary, and `genome_masked.fa.gz` if GALBA2 masked the genome itself. The genome named in `samples.csv` must still be at its path, because its headers are cleaned again for the ENA export and, with `genome_masked`, for the ncRNA tools.
+
+New files replace older versions of the same files in `results/`. Nothing else is removed there. `gene_support.tsv` is computed from `galba.gtf.gz` and `hintsfile.gff.gz`. `software_versions.tsv` keeps the versions of the gene prediction, gets the versions of the programs that ran again, and a line `GALBA2 add-on run` with the version of the add-on call.
+
+The methods text of the report is counted from intermediate files. In a cleaned directory the text about the gene prediction is copied from the existing `galba_report.html`, and so is the text of every later step that did not run again. The last sentence of the methods text names the add-on run and its version. The report of the finished run is kept as `results/quality_control/galba_report.before_addon.html`.
+
+A run directory made with `no_cleanup = 1` keeps all its files after the add-on run. In a cleaned directory the files of the add-on run outside `results/` are removed again, unless `no_cleanup = 1` is set.
+
+The target of the mode is `output/{sample}/results/.addon_done`. A second call with the same GALBA2 version and the same settings does nothing for samples that have it. After an update of GALBA2 or a changed setting, Snakemake runs the add-on steps again (and only those); `--rerun-triggers mtime` avoids this. Delete the file to run the add-on steps of a sample again. Keep `addon = 1` for every later call in such a directory. Without it Snakemake either finds nothing to do or starts the sample again.
 
 ### FANTASIA-Lite setup
 

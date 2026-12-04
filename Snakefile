@@ -6,11 +6,11 @@ Protein-only gene prediction pipeline using:
 - AUGUSTUS for gene prediction with protein-derived hints
 
 Authors: Katharina J. Hoff
-Version: 0.8.0-beta
+Version: 0.9.0-beta
 """
 
 __author__ = "Katharina J. Hoff"
-__version__ = "0.8.0-beta"
+__version__ = "0.9.0-beta"
 
 import pandas as pd
 import configparser
@@ -54,6 +54,7 @@ _env_overrides = {
     'GALBA2_RUN_OMARK':                      ('PARAMS', 'run_omark'),
     'GALBA2_OMAMER_DB':                      ('OMARK', 'omamer_db'),
     'GALBA2_NO_CLEANUP':                     ('PARAMS', 'no_cleanup'),
+    'GALBA2_ADDON':                          ('PARAMS', 'addon'),
     'GALBA2_TRANSLATION_TABLE':              ('PARAMS', 'translation_table'),
     'GALBA2_ENA_LOCUS_TAG_START':            ('PARAMS', 'ena_locus_tag_start'),
     'GALBA2_ENA_LOCUS_TAG_STEP':             ('PARAMS', 'ena_locus_tag_step'),
@@ -191,6 +192,13 @@ config['run_omark'] = config_parser.getboolean(
 
 config['no_cleanup'] = config_parser.getboolean(
     'PARAMS', 'no_cleanup', fallback=False
+)
+
+# Add-on mode for finished runs: ncRNA annotation, FANTASIA-Lite, the ENA
+# export and the report run on the gene set in output/<sample>/results/;
+# no other step runs (rules/postprocessing/addon.smk, README "addon").
+config['addon'] = config_parser.getboolean(
+    'PARAMS', 'addon', fallback=False
 )
 
 config['translation_table'] = config_parser.getint(
@@ -437,97 +445,127 @@ for sample in SAMPLES:
     if types.get('needs_masking'):
         GLOBAL_DATA_TYPES['needs_masking'] = True
 
-print("\nGALBA2 pipeline rules:")
-print("  ✓ Genome preparation (header cleaning)")
-if GLOBAL_DATA_TYPES['needs_masking']:
-    if config['masking_tool'] == 'red':
-        print("  ✓ Red (fast repeat detection and masking)")
-    else:
-        print("  ✓ RepeatModeler2 + RepeatMasker (genome masking)")
-if config.get('use_minisplice', False):
-    print("  ✓ Minisplice splice site scoring (CNN)")
-print("  ✓ Miniprot protein-to-genome alignment")
-print("  ✓ Miniprothint training gene and hint generation")
-print("  ✓ AUGUSTUS training on protein-derived genes")
-print("  ✓ AUGUSTUS prediction with protein hints")
-if not config.get('disable_diamond_filter', False):
-    print("  ✓ DIAMOND filtering of predictions against input proteins")
-if config.get('run_ncrna', False):
-    print("  ✓ ncRNA annotation (pybarrnap, tRNAscan-SE, Infernal/Rfam)")
-if config.get('run_fantasia', False):
-    print(f"  ✓ FANTASIA-Lite functional annotation ({config['fantasia']['device'].upper()})")
-if GLOBAL_DATA_TYPES['has_reference_gtf']:
-    print("  ✓ gffcompare evaluation against reference annotation")
-print()
+# Add-on mode ([PARAMS] addon = 1, see rules/postprocessing/addon.smk): the
+# gene set of a finished run is taken from output/<sample>/results/ and only
+# ncRNA annotation, FANTASIA-Lite, the ENA export and the report run. None of
+# the rule files of repeat masking, miniprot, AUGUSTUS training and
+# prediction, postprocessing or QC is included in this mode, so no change of
+# a rule, a container image or a parameter can start one of these steps.
+ADDON = config['addon']
 
-# ============================================================================
-# Include Rules
-# ============================================================================
+if ADDON:
+    RUN_NCRNA = config.get('run_ncrna', False)
+    print("\nAdd-on mode (addon = 1): the gene sets in output/<sample>/results/ are kept.")
+    print("  Repeat masking, miniprot, AUGUSTUS, postprocessing and QC do not run.")
+    # header-cleaned genome (and the pre-masked genome of samples.csv)
+    include: "rules/preprocessing/prepare_genome.smk"
+    # hint support per transcript, from galba.gtf and hintsfile.gff of results/
+    include: "rules/quality_control/gene_support.smk"
+    if RUN_NCRNA:
+        print("  ✓ ncRNA annotation (pybarrnap, tRNAscan-SE, Infernal/Rfam)")
+        include: "rules/ncrna/run_barrnap.smk"
+        include: "rules/ncrna/run_trnascan.smk"
+        include: "rules/ncrna/run_infernal.smk"
+    if config.get('run_fantasia', False):
+        print(f"  ✓ FANTASIA-Lite functional annotation ({config['fantasia']['device'].upper()})")
+        include: "rules/postprocessing/run_fantasia.smk"
+    if any(get_ena_settings(s)["locus_tag_prefix"] for s in SAMPLES):
+        print("  ✓ GFF3 for ENA submission")
+    include: "rules/postprocessing/export_ena_gff3.smk"
+    print("  ✓ Report")
+    include: "rules/postprocessing/addon.smk"
+else:
+    print("\nGALBA2 pipeline rules:")
+    print("  ✓ Genome preparation (header cleaning)")
+    if GLOBAL_DATA_TYPES['needs_masking']:
+        if config['masking_tool'] == 'red':
+            print("  ✓ Red (fast repeat detection and masking)")
+        else:
+            print("  ✓ RepeatModeler2 + RepeatMasker (genome masking)")
+    if config.get('use_minisplice', False):
+        print("  ✓ Minisplice splice site scoring (CNN)")
+    print("  ✓ Miniprot protein-to-genome alignment")
+    print("  ✓ Miniprothint training gene and hint generation")
+    print("  ✓ AUGUSTUS training on protein-derived genes")
+    print("  ✓ AUGUSTUS prediction with protein hints")
+    if not config.get('disable_diamond_filter', False):
+        print("  ✓ DIAMOND filtering of predictions against input proteins")
+    if config.get('run_ncrna', False):
+        print("  ✓ ncRNA annotation (pybarrnap, tRNAscan-SE, Infernal/Rfam)")
+    if config.get('run_fantasia', False):
+        print(f"  ✓ FANTASIA-Lite functional annotation ({config['fantasia']['device'].upper()})")
+    if GLOBAL_DATA_TYPES['has_reference_gtf']:
+        print("  ✓ gffcompare evaluation against reference annotation")
+    print()
 
-# Preprocessing
-include: "rules/preprocessing/prepare_genome.smk"
-include: "rules/preprocessing/merge_proteins.smk"
-if GLOBAL_DATA_TYPES['needs_masking']:
-    if config['masking_tool'] == 'red':
-        include: "rules/preprocessing/run_red_masking.smk"
-    else:
-        include: "rules/preprocessing/run_masking.smk"
+    # ============================================================================
+    # Include Rules
+    # ============================================================================
 
-# Minisplice splice site scoring (optional)
-if config.get('use_minisplice', False):
-    include: "rules/miniprot/run_minisplice.smk"
+    # Preprocessing
+    include: "rules/preprocessing/prepare_genome.smk"
+    include: "rules/preprocessing/merge_proteins.smk"
+    if GLOBAL_DATA_TYPES['needs_masking']:
+        if config['masking_tool'] == 'red':
+            include: "rules/preprocessing/run_red_masking.smk"
+        else:
+            include: "rules/preprocessing/run_masking.smk"
 
-# Miniprot alignment and hint generation
-include: "rules/miniprot/run_miniprot.smk"
-include: "rules/miniprot/generate_hints.smk"
+    # Minisplice splice site scoring (optional)
+    if config.get('use_minisplice', False):
+        include: "rules/miniprot/run_minisplice.smk"
 
-# AUGUSTUS training
-include: "rules/augustus_training/copy_augustus_config.smk"
-include: "rules/augustus_training/create_new_species.smk"
-include: "rules/augustus_training/compute_flanking_region.smk"
-include: "rules/augustus_training/convert_to_genbank.smk"
-include: "rules/augustus_training/filter_genes_etraining.smk"
-include: "rules/postprocessing/redundancy_removal.smk"
-include: "rules/augustus_training/downsample_training_genes.smk"
-include: "rules/augustus_training/split_training_set.smk"
-include: "rules/augustus_training/train_augustus.smk"
-include: "rules/augustus_training/optimize_augustus.smk"
+    # Miniprot alignment and hint generation
+    include: "rules/miniprot/run_miniprot.smk"
+    include: "rules/miniprot/generate_hints.smk"
 
-# AUGUSTUS prediction
-include: "rules/augustus_predict/run_augustus_hints.smk"
+    # AUGUSTUS training
+    include: "rules/augustus_training/copy_augustus_config.smk"
+    include: "rules/augustus_training/create_new_species.smk"
+    include: "rules/augustus_training/compute_flanking_region.smk"
+    include: "rules/augustus_training/convert_to_genbank.smk"
+    include: "rules/augustus_training/filter_genes_etraining.smk"
+    include: "rules/postprocessing/redundancy_removal.smk"
+    include: "rules/augustus_training/downsample_training_genes.smk"
+    include: "rules/augustus_training/split_training_set.smk"
+    include: "rules/augustus_training/train_augustus.smk"
+    include: "rules/augustus_training/optimize_augustus.smk"
 
-# Postprocessing
-include: "rules/postprocessing/fix_in_frame_stop_codons.smk"
-include: "rules/postprocessing/filter_stop_codons.smk"
-include: "rules/postprocessing/normalize_cds.smk"
-include: "rules/postprocessing/postprocess_augustus.smk"
-include: "rules/postprocessing/convert_to_gff3.smk"
-# GFF3 for ENA submission (only samples with ena_locus_tag_prefix)
-include: "rules/postprocessing/export_ena_gff3.smk"
+    # AUGUSTUS prediction
+    include: "rules/augustus_predict/run_augustus_hints.smk"
 
-# Quality control
-include: "rules/quality_control/run_compleasm.smk"
-include: "rules/quality_control/gene_support.smk"
-if not config.get('skip_busco', False):
-    include: "rules/quality_control/run_busco.smk"
-if config.get('run_omark', False):
-    include: "rules/quality_control/run_omark.smk"
-if GLOBAL_DATA_TYPES['has_reference_gtf']:
-    include: "rules/quality_control/run_gffcompare.smk"
+    # Postprocessing
+    include: "rules/postprocessing/fix_in_frame_stop_codons.smk"
+    include: "rules/postprocessing/filter_stop_codons.smk"
+    include: "rules/postprocessing/normalize_cds.smk"
+    include: "rules/postprocessing/postprocess_augustus.smk"
+    include: "rules/postprocessing/convert_to_gff3.smk"
+    # GFF3 for ENA submission (only samples with ena_locus_tag_prefix)
+    include: "rules/postprocessing/export_ena_gff3.smk"
 
-# ncRNA annotation (optional)
-RUN_NCRNA = config.get('run_ncrna', False)
-if RUN_NCRNA:
-    include: "rules/ncrna/run_barrnap.smk"
-    include: "rules/ncrna/run_trnascan.smk"
-    include: "rules/ncrna/run_infernal.smk"
+    # Quality control
+    include: "rules/quality_control/run_compleasm.smk"
+    include: "rules/quality_control/gene_support.smk"
+    if not config.get('skip_busco', False):
+        include: "rules/quality_control/run_busco.smk"
+    if config.get('run_omark', False):
+        include: "rules/quality_control/run_omark.smk"
+    if GLOBAL_DATA_TYPES['has_reference_gtf']:
+        include: "rules/quality_control/run_gffcompare.smk"
 
-# FANTASIA-Lite functional annotation (optional, GPU or CPU)
-if config.get('run_fantasia', False):
-    include: "rules/postprocessing/run_fantasia.smk"
+    # ncRNA annotation (optional)
+    RUN_NCRNA = config.get('run_ncrna', False)
+    if RUN_NCRNA:
+        include: "rules/ncrna/run_barrnap.smk"
+        include: "rules/ncrna/run_trnascan.smk"
+        include: "rules/ncrna/run_infernal.smk"
 
-# Results collection
-include: "rules/postprocessing/collect_results.smk"
+    # FANTASIA-Lite functional annotation (optional, GPU or CPU)
+    if config.get('run_fantasia', False):
+        include: "rules/postprocessing/run_fantasia.smk"
+
+    # Results collection
+    include: "rules/postprocessing/collect_results.smk"
 
 # ============================================================================
 # Target Rule
@@ -537,7 +575,11 @@ def get_final_outputs():
     """Determine final outputs based on sample configurations."""
     outputs = []
     for sample in SAMPLES:
-        outputs.append(f"output/{sample}/results/.done")
+        if ADDON:
+            # add-on mode: results/.done of the finished run is an input
+            outputs.append(f"output/{sample}/results/.addon_done")
+        else:
+            outputs.append(f"output/{sample}/results/.done")
     return outputs
 
 rule all:

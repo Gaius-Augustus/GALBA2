@@ -63,6 +63,11 @@ run_omark = 0
 ; Set to 1 to annotate ncRNAs (rRNA, tRNA, snoRNA, miRNA, lncRNA).
 ; Requires Rfam database (~315 MB), downloaded by scripts/download_data.sh.
 run_ncrna = 0
+; Infernal cmscan (run_ncrna = 1) runs one job per chunk of whole sequences:
+; genome size / cmscan_chunk_size chunks, rounded up, at most cmscan_max_chunks.
+; A genome up to cmscan_chunk_size bp is searched in one job.
+cmscan_chunk_size = 250000000
+cmscan_max_chunks = 50
 ; Genetic code table (1 = standard code).
 ; Only table 1 is currently supported because miniprot does not support
 ; alternative genetic codes.

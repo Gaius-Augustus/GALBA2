@@ -68,6 +68,8 @@ _env_overrides = {
     'GALBA2_USE_MINISPLICE':                 ('PARAMS', 'use_minisplice'),
     'GALBA2_MINISPLICE_MODEL':               ('PARAMS', 'minisplice_model'),
     'GALBA2_RUN_NCRNA':                      ('PARAMS', 'run_ncrna'),
+    'GALBA2_CMSCAN_CHUNK_SIZE':              ('PARAMS', 'cmscan_chunk_size'),
+    'GALBA2_CMSCAN_MAX_CHUNKS':              ('PARAMS', 'cmscan_max_chunks'),
     # FANTASIA-Lite (optional functional annotation, GPU or CPU)
     'GALBA2_RUN_FANTASIA':                   ('fantasia', 'enable'),
     'GALBA2_FANTASIA_DEVICE':                ('fantasia', 'device'),
@@ -252,6 +254,20 @@ config['minisplice_model'] = config_parser.get(
 config['run_ncrna'] = config_parser.getboolean(
     'PARAMS', 'run_ncrna', fallback=False
 )
+
+# Infernal cmscan runs in chunks of whole sequences, one SLURM job per chunk
+# (rules/ncrna/run_infernal.smk). Number of chunks: genome file size divided
+# by cmscan_chunk_size, rounded up, at most cmscan_max_chunks. A genome up to
+# cmscan_chunk_size bp is searched in one job. Only used when run_ncrna = 1.
+config['cmscan_chunk_size'] = config_parser.getint(
+    'PARAMS', 'cmscan_chunk_size', fallback=250000000
+)
+config['cmscan_max_chunks'] = config_parser.getint(
+    'PARAMS', 'cmscan_max_chunks', fallback=50
+)
+for _key in ('cmscan_chunk_size', 'cmscan_max_chunks'):
+    if config[_key] < 1:
+        raise ValueError(f"{_key} must be a positive integer, got {config[_key]}")
 
 # FANTASIA-Lite functional annotation (optional).
 # Off by default. device = gpu (default) has been validated on an A100 in the

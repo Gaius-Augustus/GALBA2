@@ -42,7 +42,7 @@ ALLOWED_RULES = {
     "prepare_genome", "prepare_masked_genome", "create_empty_hints",
     "gene_support_summary",
     "run_barrnap", "merge_rrna_into_gff3", "run_trnascan",
-    "run_cmscan", "convert_infernal_to_gff3",
+    "plan_cmscan_chunks", "run_cmscan", "merge_cmscan_chunks", "convert_infernal_to_gff3",
     "fantasia_gpu_check", "fantasia_annotate", "fantasia_decorate_gff3",
     "fantasia_summarize",
     "export_ena_gff3",
@@ -160,7 +160,8 @@ def test_addon_dry_run_on_cleaned_run(tmp_path):
     assert _jobs(out.stdout) == {
         "all", "addon_collect", "addon_restore_gene_set", "gene_support_summary",
         "prepare_genome", "prepare_masked_genome", "run_barrnap", "run_trnascan",
-        "run_cmscan", "convert_infernal_to_gff3", "merge_rrna_into_gff3", "export_ena_gff3"}
+        "plan_cmscan_chunks", "run_cmscan", "merge_cmscan_chunks", "convert_infernal_to_gff3",
+        "merge_rrna_into_gff3", "export_ena_gff3"}
     assert "output/s1/results/.addon_done" in out.stdout
 
 

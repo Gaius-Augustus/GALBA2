@@ -238,7 +238,7 @@ GALBA2 will automatically pull the container image and convert it to a Singulari
 
 | Container | Image | Size | Used for |
 | --- | --- | --- | --- |
-| GALBA2 tools | `katharinahoff/galba2-tools:latest` | 112 MB | miniprot, miniprot_boundary_scorer, miniprothint, compleasm, matplotlib, BioPython — protein alignment, hint generation, completeness assessment, report plots |
+| GALBA2 tools | `katharinahoff/galba2-tools:v0.5.0` | 112 MB | miniprot, miniprot_boundary_scorer, miniprothint, compleasm, matplotlib, BioPython — protein alignment, hint generation, completeness assessment, report plots |
 | AUGUSTUS | `gaiusaugustus/galba2-augustus:3.6.0` | 160 MB (compressed) | AUGUSTUS 3.6.0, etraining, DIAMOND 2.1.13, cdbfasta, all Perl training/prediction scripts, Biopython, intervaltree — training, prediction, postprocessing, gene support summary. Built from `dockerfiles/Dockerfile.augustus` (bioconda has no AUGUSTUS 3.6.0) |
 | AGAT | `quay.io/biocontainers/agat:1.4.1--pl5321hdfd78af_0` | 370 MB | GTF-to-GFF3 conversion |
 | TE Tools | `dfam/tetools:2.01` | 1.2 GB | RepeatModeler2 + RepeatMasker + TRF (only when `masking_tool = repeatmasker`) |
